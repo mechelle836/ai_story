@@ -30,6 +30,7 @@ class SeedUnemployedDoctorDramaTests(TestCase):
         self.assertEqual(result.storyboard_count, len(STORYBOARD_SCENES))
         self.assertEqual(result.project.episode_title, '开业第一天')
         self.assertEqual(result.project.screenplay_id, result.screenplay.id)
+        self.assertIsNotNone(result.project.prompt_template_set_id)
 
         rewrite = ContentRewrite.objects.get(project=result.project)
         self.assertTrue(rewrite.rewritten_text)
@@ -52,6 +53,10 @@ class SeedUnemployedDoctorDramaTests(TestCase):
             status='completed',
         ).count()
         self.assertEqual(completed, 3)
+
+        config = result.project.model_config
+        self.assertTrue(config.image_providers.filter(provider_type='text2image').exists())
+        self.assertTrue(config.video_providers.filter(provider_type='image2video').exists())
 
     def test_seed_is_idempotent(self):
         first = seed_unemployed_doctor_drama(username='drama-user')

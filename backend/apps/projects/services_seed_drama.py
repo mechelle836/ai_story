@@ -15,10 +15,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.content.models import CameraMovement, ContentRewrite, Storyboard
+from apps.models.models import ModelProvider
 from apps.projects.demo_content import unemployed_doctor as drama
-from apps.projects.models import Project, ProjectStage, Series
+from apps.projects.models import Project, ProjectModelConfig, ProjectStage, Series
 from apps.projects.serializers import create_project_with_resources
 from apps.projects.utils import parse_storyboard_json
+from apps.prompts.models import PromptTemplateSet
 from apps.scripts.models import Screenplay, ScreenplayEpisode
 
 User = get_user_model()
@@ -56,6 +58,31 @@ def _mark_stages_completed(project: Project, stage_types=COMPLETED_STAGES) -> No
         error_message='',
         output_data={'source': 'seed_unemployed_doctor_drama'},
     )
+
+
+def _configure_project_ai_resources(project: Project) -> None:
+    """绑定默认提示词集与 Mock 模型，便于继续跑文生图/图生视频。"""
+    template_set = PromptTemplateSet.objects.filter(is_default=True, is_active=True).first()
+    if template_set and project.prompt_template_set_id != template_set.id:
+        project.prompt_template_set = template_set
+        project.save(update_fields=['prompt_template_set', 'updated_at'])
+
+    config, _ = ProjectModelConfig.objects.get_or_create(project=project)
+    provider_map = {
+        'rewrite_providers': ('llm', 'Mock LLM API'),
+        'storyboard_providers': ('llm', 'Mock LLM API'),
+        'camera_providers': ('llm', 'Mock LLM API'),
+        'image_providers': ('text2image', 'Mock Text2Image API'),
+        'video_providers': ('image2video', 'Mock Image2Video API'),
+    }
+    for field_name, (provider_type, provider_name) in provider_map.items():
+        provider = ModelProvider.objects.filter(
+            name=provider_name,
+            provider_type=provider_type,
+            is_active=True,
+        ).first()
+        if provider:
+            getattr(config, field_name).set([provider])
 
 
 def _upsert_storyboards(project: Project) -> int:
@@ -199,6 +226,7 @@ def seed_unemployed_doctor_drama(
     )
 
     storyboard_count = _upsert_storyboards(project)
+    _configure_project_ai_resources(project)
     _mark_stages_completed(project)
 
     return SeedResult(
